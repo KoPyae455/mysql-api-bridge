@@ -1,4 +1,4 @@
-# MySQL API Bridge
+l# MySQL API Bridge
 
 A full-stack MySQL + REST API + Frontend prototype demonstrating how a web frontend connects to MySQL through a secure backend API bridge.
 

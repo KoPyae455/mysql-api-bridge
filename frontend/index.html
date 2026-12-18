@@ -455,21 +455,58 @@
 
   <script>
     // ============================================================
-    // 1. SIMULATED MYSQL DATABASE STATE
+    // 1. API BASE URL
     // ============================================================
-    let nextId = 4;
-    let usersTable = [
-      { id: 1, name: 'Su Myat Noe', email: 'sumyat@example.com', role: 'Admin' },
-      { id: 2, name: 'Min Khant', email: 'minkhant@example.com', role: 'Editor' },
-      { id: 3, name: 'Thiri Aung', email: 'thiri@example.com', role: 'User' }
-    ];
+    const API_BASE = 'http://localhost:3000/api/users';
 
-    let queryHistory = [];
-    let isAnimating = false;
-    let currentCodeLang = 'node';
+    // ============================================================
+    // 2. DOM REFERENCES
+    // ============================================================
+    const userForm = document.getElementById('userForm');
+    const editUserIdInput = document.getElementById('editUserId');
+    const userNameInput = document.getElementById('userName');
+    const userEmailInput = document.getElementById('userEmail');
+    const userRoleInput = document.getElementById('userRole');
+    const formTitle = document.getElementById('formTitle');
+    const formMethodHint = document.getElementById('formMethodHint');
+    const submitBtnText = document.getElementById('submitBtnText');
+    const cancelEditBtn = document.getElementById('cancelEditBtn');
+    const refreshBtn = document.getElementById('refreshBtn');
+    const refreshIcon = document.getElementById('refreshIcon');
+    const usersListContainer = document.getElementById('usersListContainer');
+    const userCountBadge = document.getElementById('userCountBadge');
+    const mysqlTableBody = document.getElementById('mysqlTableBody');
+    const tableRowCount = document.getElementById('tableRowCount');
+    const lastSqlQueryEl = document.getElementById('lastSqlQuery');
+    const sqlExecTimeEl = document.getElementById('sqlExecTime');
+    const sqlHistoryLogEl = document.getElementById('sqlHistoryLog');
+    const clearLogBtn = document.getElementById('clearLogBtn');
+    const apiMethodBadge = document.getElementById('apiMethodBadge');
+    const apiEndpoint = document.getElementById('apiEndpoint');
+    const apiStatusBadge = document.getElementById('apiStatusBadge');
+    const apiRequestBody = document.getElementById('apiRequestBody');
+    const apiResponseBody = document.getElementById('apiResponseBody');
+    const codeSnippetDisplay = document.getElementById('codeSnippetDisplay');
+    const copyCodeBtn = document.getElementById('copyCodeBtn');
+    const flowStatusText = document.getElementById('flowStatusText');
 
-    // Real-world backend code snippets
+    // Backend code examples (referenced from backend/server.js)
     const codeSnippets = {
+      node: `// See backend/server.js for the full Node.js + mysql2 CRUD API
+import express from 'express';
+import mysql from 'mysql2/promise';
+
+const app = express();
+app.use(express.json());
+
+// CRUD endpoints use mysql2 pool with .env configuration
+// GET /api/users - fetch all users
+// POST /api/users - create new user with parameterized query
+// PUT /api/users/:id - update user by ID
+// DELETE /api/users/:id - delete user by ID`,
+
+      php: `// See equivalent PHP backend for PDO prepared statements`
+    };
       node: `// server.js (Node.js + Express + mysql2)
 import express from 'express';
 import mysql from 'mysql2/promise';
@@ -722,8 +759,9 @@ elseif ($method === 'DELETE') {
     // ============================================================
     // 5. RENDER UI & INSPECTOR
     // ============================================================
-    function renderUsersList() {
-      userCountBadge.textContent = usersTable.length;
+    function renderUsersList(users) {
+      const data = users || [];
+      userCountBadge.textContent = data.length;
       if (usersTable.length === 0) {
         usersListContainer.innerHTML = `<div class="text-center py-8 text-sm text-slate-500 border border-dashed border-slate-800 rounded-xl">No users in database. Add one above!</div>`;
         return;
@@ -764,8 +802,9 @@ elseif ($method === 'DELETE') {
       `).join('');
     }
 
-    function renderMySQLTable() {
-      tableRowCount.textContent = `${usersTable.length} row${usersTable.length === 1 ? '' : 's'} in set`;
+    function renderMySQLTable(users) {
+      const data = users || [];
+      tableRowCount.textContent = `${data.length} row${data.length === 1 ? '' : 's'} in set`;
       if (usersTable.length === 0) {
         mysqlTableBody.innerHTML = `<tr><td colspan="4" class="px-3.5 py-6 text-center text-slate-500">Empty set (0 rows)</td></tr>`;
         return;
@@ -835,8 +874,13 @@ elseif ($method === 'DELETE') {
       if (!name || !email) return;
 
       if (editId) {
-        // UPDATE
-        const sql = `UPDATE users SET name = '${name}', email = '${email}', role = '${role}' WHERE id = ${editId};`;
+        // UPDATE via API
+        try {
+          const response = await fetch(API_BASE + '/' + editId, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ name, email, role })
+          });
         const reqBody = { name, email, role };
         const resBody = { success: true, message: 'User updated successfully', data: { id: editId, name, email, role } };
 
@@ -848,35 +892,41 @@ elseif ($method === 'DELETE') {
           showToast(`Updated "${name}" in MySQL`);
         });
       } else {
-        // INSERT
-        const newId = nextId++;
-        const newUser = { id: newId, name, email, role };
-        const sql = `INSERT INTO users (name, email, role) VALUES ('${name}', '${email}', '${role}');`;
-        const reqBody = { name, email, role };
-        const resBody = { success: true, id: newId, data: newUser };
-
-        triggerFlowAnimation('POST', '/api/users', sql, reqBody, '201 Created', resBody, () => {
-          usersTable.push(newUser);
-          renderUsersList();
+        // INSERT via API
+        try {
+          const response = await fetch(API_BASE, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ name, email, role })
+          });
+          if (!response.ok) throw new Error('HTTP ' + response.status);
+          const result = await response.json();
+          showToast('Created user: ' + name);
           resetForm();
-          showToast(`Inserted "${name}" into MySQL`);
-        });
+          loadUsers();
+          updateInspector('POST', API_BASE, 'INSERT INTO users (name, email, role) VALUES (?, ?, ?)', { name, email, role }, '201 Created', result);
+        } catch (err) {
+          showToast('Failed to create user: ' + err.message, 'error');
+          console.error(err);
+        }
       }
     });
 
     window.startEditUser = function(id) {
-      const user = usersTable.find(u => u.id === id);
-      if (!user) return;
-      editUserIdInput.value = user.id;
-      userNameInput.value = user.name;
-      userEmailInput.value = user.email;
-      userRoleInput.value = user.role;
-      formTitle.textContent = `Edit User #${user.id}`;
-      formMethodHint.textContent = `PUT /api/users/${user.id}`;
-      formMethodHint.className = 'font-mono text-amber-400';
-      submitBtnText.textContent = 'Save Changes (UPDATE)';
-      cancelEditBtn.classList.remove('hidden');
-      userNameInput.focus();
+      fetch(API_BASE + '/' + id)
+        .then(function(response) { if (!response.ok) throw new Error('HTTP ' + response.status); return response.json(); })
+        .then(function(user) {
+          editUserIdInput.value = user.id;
+          userNameInput.value = user.name;
+          userEmailInput.value = user.email;
+          userRoleInput.value = user.role;
+          formTitle.textContent = 'Edit User # ' + user.id;
+          formMethodHint.textContent = 'PUT /api/users/' + user.id;
+          formMethodHint.className = 'font-mono text-amber-400';
+          submitBtnText.textContent = 'Save Changes (UPDATE)';
+          cancelEditBtn.classList.remove('hidden');
+        })
+        .catch(function(err) { showToast('Failed to load user: ' + err.message, 'error'); console.error(err); });
     };
 
     function resetForm() {
@@ -893,32 +943,25 @@ elseif ($method === 'DELETE') {
 
     window.deleteUser = function(id) {
       if (isAnimating) return;
-      const user = usersTable.find(u => u.id === id);
-      if (!user) return;
-
-      const sql = `DELETE FROM users WHERE id = ${id};`;
-      const resBody = { success: true, message: `User #${id} deleted` };
-
-      triggerFlowAnimation('DELETE', `/api/users/${id}`, sql, null, '200 OK', resBody, () => {
-        usersTable = usersTable.filter(u => u.id !== id);
-        if (Number(editUserIdInput.value) === id) resetForm();
-        renderUsersList();
-        showToast(`Deleted "${user.name}" from MySQL`, 'info');
-      });
+      if (confirm('Are you sure you want to delete user # ' + id + '?')) {
+        try {
+          fetch(API_BASE + '/' + id, { method: 'DELETE' })
+            .then(function(response) { if (!response.ok) throw new Error('HTTP ' + response.status); return response.json(); })
+            .then(function() {
+              showToast('Deleted user # ' + id);
+              loadUsers();
+              updateInspector('DELETE', '/api/users/' + id, 'DELETE FROM users WHERE id = ?', null, '200 OK', { success: true, message: 'User ' + id + ' deleted' });
+            })
+            .catch(function(err) { showToast('Failed to delete user: ' + err.message, 'error'); console.error(err); });
+        } catch (err) { showToast('Failed to delete user: ' + err.message, 'error'); console.error(err); }
+      }
     };
 
     refreshBtn.addEventListener('click', () => {
       if (isAnimating) return;
       refreshIcon.classList.add('animate-spin');
       setTimeout(() => refreshIcon.classList.remove('animate-spin'), 600);
-
-      const sql = `SELECT id, name, email, role FROM users ORDER BY id ASC;`;
-      const resBody = { success: true, count: usersTable.length, data: usersTable };
-
-      triggerFlowAnimation('GET', '/api/users', sql, null, '200 OK', resBody, () => {
-        renderUsersList();
-        showToast(`Fetched ${usersTable.length} rows via SELECT *`, 'info');
-      });
+      loadUsers();
     });
 
     clearLogBtn.addEventListener('click', () => {
@@ -968,15 +1011,7 @@ elseif ($method === 'DELETE') {
     // ============================================================
     window.addEventListener('DOMContentLoaded', () => {
       codeSnippetDisplay.textContent = codeSnippets.node;
-      renderUsersList();
-      updateInspector(
-        'GET',
-        '/api/users',
-        'SELECT id, name, email, role FROM users ORDER BY id ASC;',
-        null,
-        '200 OK',
-        { success: true, count: usersTable.length, data: usersTable }
-      );
+      loadUsers();
     });
   </script>
 </body>
