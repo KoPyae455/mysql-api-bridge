@@ -1,0 +1,12 @@
+# Node.js
+node_modules/
+
+# Environment variables
+.env
+
+# Logs
+logs/
+
+# OS temporary files
+Thumbs.db
+Desktop.ini

@@ -1,0 +1,983 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Web + MySQL Live Connection Simulator</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Inter & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+          colors: {
+            slate: {
+              850: '#151e2e',
+              925: '#0c1220',
+            }
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    /* Custom scrollbar for developer panels */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #0f172a;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #334155;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #475569;
+    }
+
+    /* Animated data packets along connection lines */
+    @keyframes travelRight {
+      0% { left: 0%; opacity: 0; }
+      15% { opacity: 1; }
+      85% { opacity: 1; }
+      100% { left: 100%; opacity: 0; }
+    }
+    @keyframes travelLeft {
+      0% { right: 0%; opacity: 0; }
+      15% { opacity: 1; }
+      85% { opacity: 1; }
+      100% { right: 100%; opacity: 0; }
+    }
+    .packet-forward {
+      animation: travelRight 0.55s ease-in-out forwards;
+    }
+    .packet-backward {
+      animation: travelLeft 0.55s ease-in-out forwards;
+    }
+
+    /* Node highlight pulse */
+    .node-active-blue {
+      box-shadow: 0 0 0 2px #38bdf8, 0 0 20px rgba(56, 189, 248, 0.35);
+      border-color: #38bdf8 !important;
+    }
+    .node-active-emerald {
+      box-shadow: 0 0 0 2px #34d399, 0 0 20px rgba(52, 211, 153, 0.35);
+      border-color: #34d399 !important;
+    }
+    .node-active-amber {
+      box-shadow: 0 0 0 2px #fbbf24, 0 0 20px rgba(251, 191, 36, 0.35);
+      border-color: #fbbf24 !important;
+    }
+
+    /* Simple SQL syntax highlighting colors */
+    .sql-kw { color: #c084fc; font-weight: 600; }
+    .sql-fn { color: #38bdf8; }
+    .sql-str { color: #86efac; }
+    .sql-num { color: #fbbf24; }
+    .sql-tbl { color: #67e8f9; }
+    .sql-op { color: #94a3b8; }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-200 min-h-screen font-sans antialiased selection:bg-sky-500/30 selection:text-sky-200">
+
+  <!-- Toast Notification Container -->
+  <div id="toast" class="fixed bottom-5 right-5 z-50 hidden transform transition-all duration-300 translate-y-2 opacity-0">
+    <div id="toastInner" class="flex items-center gap-2.5 px-4 py-3 rounded-xl bg-slate-800 border border-slate-700 shadow-2xl text-sm font-medium text-slate-100">
+      <span id="toastIcon"></span>
+      <span id="toastMessage"></span>
+    </div>
+  </div>
+
+  <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+
+    <!-- Header -->
+    <header class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-slate-800/80 pb-5">
+      <div class="flex items-center gap-3.5">
+        <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-sky-500 to-indigo-600 flex items-center justify-center shadow-lg shadow-sky-500/20 shrink-0">
+          <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4m0 5c0 2.21-3.582 4-8 4s-8-1.79-8-4" />
+          </svg>
+        </div>
+        <div>
+          <h1 class="text-lg sm:text-xl font-bold text-white tracking-tight">Web + MySQL Live Connection Simulator</h1>
+          <p class="text-xs sm:text-sm text-slate-400">Interactive full-stack CRUD playground showing how Frontend, API &amp; MySQL talk to each other</p>
+        </div>
+      </div>
+      <div class="flex items-center gap-2 self-start sm:self-center">
+        <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+          <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+          Simulated DB Connected
+        </span>
+      </div>
+    </header>
+
+    <!-- Visual Architecture Flow Bar -->
+    <section class="bg-slate-900/90 border border-slate-800 rounded-2xl p-4 sm:p-6 shadow-xl">
+      <div class="flex items-center justify-between mb-4">
+        <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-400">Live Architecture Flow</h2>
+        <span id="flowStatusText" class="text-xs font-mono text-sky-400 bg-sky-500/10 px-2.5 py-1 rounded-md border border-sky-500/20">Idle — Perform an action below to trace data</span>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-[1fr_auto_1fr_auto_1fr] items-center gap-3 md:gap-0">
+
+        <!-- Node 1: Web Frontend -->
+        <div id="nodeFrontend" class="bg-slate-950/90 border border-slate-700/80 rounded-xl p-4 transition-all duration-300">
+          <div class="flex items-center gap-3">
+            <div class="w-9 h-9 rounded-lg bg-sky-500/15 border border-sky-500/30 flex items-center justify-center text-sky-400 shrink-0">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
+              </svg>
+            </div>
+            <div class="min-w-0">
+              <p class="text-sm font-semibold text-white truncate">Web Frontend</p>
+              <p class="text-[11px] font-mono text-slate-400 truncate">HTML / CSS / JS (fetch)</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Connector 1: Frontend <-> Backend -->
+        <div class="flex md:flex-col items-center justify-center px-2 py-1 md:w-28 lg:w-36 relative">
+          <span class="hidden md:block text-[10px] font-mono text-slate-500 mb-1.5">HTTP Request →</span>
+          <div class="relative w-full h-1 bg-slate-800 rounded-full overflow-hidden">
+            <div id="packet1Forward" class="hidden absolute top-0 w-6 h-full bg-gradient-to-r from-sky-400 to-emerald-400 rounded-full shadow-[0_0_8px_#38bdf8]"></div>
+            <div id="packet1Backward" class="hidden absolute top-0 w-6 h-full bg-gradient-to-l from-sky-400 to-emerald-400 rounded-full shadow-[0_0_8px_#34d399]"></div>
+          </div>
+          <span class="hidden md:block text-[10px] font-mono text-slate-500 mt-1.5">← JSON Response</span>
+        </div>
+
+        <!-- Node 2: Backend API -->
+        <div id="nodeBackend" class="bg-slate-950/90 border border-slate-700/80 rounded-xl p-4 transition-all duration-300">
+          <div class="flex items-center gap-3">
+            <div class="w-9 h-9 rounded-lg bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400 shrink-0">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M5 12h14M5 12a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v4a2 2 0 01-2 2M5 12a2 2 0 00-2 2v4a2 2 0 002 2h14a2 2 0 002-2v-4a2 2 0 00-2-2m-2-4h.01M17 16h.01" />
+              </svg>
+            </div>
+            <div class="min-w-0">
+              <p class="text-sm font-semibold text-white truncate">Backend API</p>
+              <p class="text-[11px] font-mono text-slate-400 truncate">Node.js / Express</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Connector 2: Backend <-> MySQL -->
+        <div class="flex md:flex-col items-center justify-center px-2 py-1 md:w-28 lg:w-36 relative">
+          <span class="hidden md:block text-[10px] font-mono text-slate-500 mb-1.5">SQL Query →</span>
+          <div class="relative w-full h-1 bg-slate-800 rounded-full overflow-hidden">
+            <div id="packet2Forward" class="hidden absolute top-0 w-6 h-full bg-gradient-to-r from-emerald-400 to-amber-400 rounded-full shadow-[0_0_8px_#34d399]"></div>
+            <div id="packet2Backward" class="hidden absolute top-0 w-6 h-full bg-gradient-to-l from-emerald-400 to-amber-400 rounded-full shadow-[0_0_8px_#fbbf24]"></div>
+          </div>
+          <span class="hidden md:block text-[10px] font-mono text-slate-500 mt-1.5">← SQL Rows</span>
+        </div>
+
+        <!-- Node 3: MySQL Database -->
+        <div id="nodeDatabase" class="bg-slate-950/90 border border-slate-700/80 rounded-xl p-4 transition-all duration-300">
+          <div class="flex items-center gap-3">
+            <div class="w-9 h-9 rounded-lg bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-400 shrink-0">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4" />
+              </svg>
+            </div>
+            <div class="min-w-0">
+              <p class="text-sm font-semibold text-white truncate">MySQL Database</p>
+              <p class="text-[11px] font-mono text-slate-400 truncate">app_db.users table</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Subtle Educational Security Note -->
+      <div class="mt-4 flex items-start gap-2.5 bg-slate-950/60 border border-slate-800/80 rounded-xl px-3.5 py-2.5 text-xs text-slate-400">
+        <svg class="w-4 h-4 text-sky-400 shrink-0 mt-0.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+        </svg>
+        <p>
+          <span class="text-slate-200 font-medium">Why is there a Backend API in the middle?</span>
+          In real-world web apps, browsers cannot connect directly to MySQL for security reasons (it would expose your DB password and allow anyone to run arbitrary SQL). The Backend API acts as a secure bridge that validates requests and executes parameterized SQL queries.
+        </p>
+      </div>
+    </section>
+
+    <!-- Main Two-Column Workspace -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+
+      <!-- Left Panel: Interactive User Management App (CRUD) -->
+      <section class="lg:col-span-5 space-y-6">
+
+        <!-- Add / Edit User Form -->
+        <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 shadow-xl">
+          <div class="flex items-center justify-between mb-4">
+            <div>
+              <h2 id="formTitle" class="text-base font-semibold text-white">Add New User</h2>
+              <p class="text-xs text-slate-400 mt-0.5">Submits an HTTP <span id="formMethodHint" class="font-mono text-emerald-400">POST /api/users</span> request</p>
+            </div>
+            <button id="cancelEditBtn" type="button" class="hidden text-xs font-medium text-slate-400 hover:text-white bg-slate-800 hover:bg-slate-700 px-2.5 py-1.5 rounded-lg transition-colors">
+              Cancel Edit
+            </button>
+          </div>
+
+          <form id="userForm" class="space-y-4">
+            <input type="hidden" id="editUserId" value="" />
+
+            <div>
+              <label for="userName" class="block text-xs font-medium text-slate-300 mb-1.5">Full Name</label>
+              <input
+                type="text"
+                id="userName"
+                required
+                placeholder="e.g., Aung Kyaw"
+                class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-500/50 focus:border-sky-500 transition-all"
+              />
+            </div>
+
+            <div>
+              <label for="userEmail" class="block text-xs font-medium text-slate-300 mb-1.5">Email Address</label>
+              <input
+                type="email"
+                id="userEmail"
+                required
+                placeholder="e.g., aung@example.com"
+                class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-500/50 focus:border-sky-500 transition-all"
+              />
+            </div>
+
+            <div>
+              <label for="userRole" class="block text-xs font-medium text-slate-300 mb-1.5">Role</label>
+              <select
+                id="userRole"
+                class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:ring-2 focus:ring-sky-500/50 focus:border-sky-500 transition-all"
+              >
+                <option value="User">User</option>
+                <option value="Editor">Editor</option>
+                <option value="Admin">Admin</option>
+              </select>
+            </div>
+
+            <button
+              type="submit"
+              id="submitBtn"
+              class="w-full flex items-center justify-center gap-2 bg-sky-600 hover:bg-sky-500 active:bg-sky-700 text-white font-semibold text-sm py-2.5 px-4 rounded-xl shadow-lg shadow-sky-600/20 transition-all cursor-pointer"
+            >
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4" />
+              </svg>
+              <span id="submitBtnText">Add User (INSERT)</span>
+            </button>
+          </form>
+        </div>
+
+        <!-- Current Users List / Table -->
+        <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 shadow-xl">
+          <div class="flex items-center justify-between gap-2 mb-4">
+            <div>
+              <h2 class="text-base font-semibold text-white">Users List (Frontend View)</h2>
+              <p class="text-xs text-slate-400 mt-0.5"><span id="userCountBadge" class="font-mono text-sky-400">3</span> records loaded from API</p>
+            </div>
+            <button
+              type="button"
+              id="refreshBtn"
+              class="inline-flex items-center gap-1.5 text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 px-3 py-2 rounded-xl transition-all cursor-pointer shrink-0"
+            >
+              <svg id="refreshIcon" class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+              </svg>
+              Refresh (SELECT *)
+            </button>
+          </div>
+
+          <div id="usersListContainer" class="space-y-2.5 max-h-[340px] overflow-y-auto pr-1">
+            <!-- Populated by JS -->
+          </div>
+        </div>
+      </section>
+
+      <!-- Right Panel: Real-time Inspector Panel -->
+      <section class="lg:col-span-7 bg-slate-900/90 border border-slate-800 rounded-2xl shadow-xl overflow-hidden flex flex-col">
+
+        <!-- Inspector Tabs -->
+        <div class="flex flex-wrap border-b border-slate-800 bg-slate-950/60 px-2 pt-2 gap-1">
+          <button
+            type="button"
+            data-tab="sql"
+            class="tab-btn active-tab flex items-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-medium rounded-t-xl border border-transparent border-b-0 transition-all cursor-pointer bg-slate-900 text-amber-400 border-slate-800"
+          >
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4" />
+            </svg>
+            SQL Query &amp; DB Table
+          </button>
+
+          <button
+            type="button"
+            data-tab="api"
+            class="tab-btn flex items-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-medium rounded-t-xl border border-transparent border-b-0 transition-all cursor-pointer text-slate-400 hover:text-slate-200"
+          >
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M8 9l3 3-3 3m5 0h3M5 20h14a2 2 0 002-2V6a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+            </svg>
+            API Request / Response
+          </button>
+
+          <button
+            type="button"
+            data-tab="code"
+            class="tab-btn flex items-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-medium rounded-t-xl border border-transparent border-b-0 transition-all cursor-pointer text-slate-400 hover:text-slate-200"
+          >
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4" />
+            </svg>
+            Backend Code Example
+          </button>
+        </div>
+
+        <!-- Tab 1: SQL Query & DB Table -->
+        <div id="tab-sql" class="tab-panel p-5 space-y-5">
+          <!-- Last Executed SQL Query -->
+          <div>
+            <div class="flex items-center justify-between mb-2">
+              <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">Last Executed SQL Query</span>
+              <span id="sqlExecTime" class="text-[11px] font-mono text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded border border-emerald-500/20">0.4 ms</span>
+            </div>
+            <div class="bg-slate-950 border border-slate-800 rounded-xl p-4 font-mono text-xs sm:text-sm overflow-x-auto leading-relaxed">
+              <pre id="lastSqlQuery" class="whitespace-pre-wrap break-words"></pre>
+            </div>
+          </div>
+
+          <!-- Raw MySQL Table View -->
+          <div>
+            <div class="flex items-center justify-between mb-2">
+              <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">Live MySQL Table: <code class="text-cyan-400 font-mono lowercase">app_db.users</code></span>
+              <span id="tableRowCount" class="text-[11px] font-mono text-slate-400">3 rows in set</span>
+            </div>
+            <div class="overflow-x-auto border border-slate-800 rounded-xl bg-slate-950">
+              <table class="w-full text-left font-mono text-xs">
+                <thead class="bg-slate-900 text-slate-400 border-b border-slate-800">
+                  <tr>
+                    <th class="px-3.5 py-2.5 font-semibold">id</th>
+                    <th class="px-3.5 py-2.5 font-semibold">name</th>
+                    <th class="px-3.5 py-2.5 font-semibold">email</th>
+                    <th class="px-3.5 py-2.5 font-semibold">role</th>
+                  </tr>
+                </thead>
+                <tbody id="mysqlTableBody" class="divide-y divide-slate-800/70">
+                  <!-- Populated by JS -->
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Scrollable Query History Log -->
+          <div>
+            <div class="flex items-center justify-between mb-2">
+              <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">Query History Log</span>
+              <button id="clearLogBtn" type="button" class="text-[11px] text-slate-500 hover:text-slate-300 transition-colors cursor-pointer">Clear Log</button>
+            </div>
+            <div id="sqlHistoryLog" class="bg-slate-950 border border-slate-800 rounded-xl p-3 max-h-40 overflow-y-auto space-y-2 font-mono text-[11px]">
+              <!-- Populated by JS -->
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab 2: API Request / Response -->
+        <div id="tab-api" class="tab-panel hidden p-5 space-y-5">
+          <!-- Endpoint Summary Bar -->
+          <div class="flex flex-wrap items-center justify-between gap-3 bg-slate-950 border border-slate-800 rounded-xl px-4 py-3">
+            <div class="flex items-center gap-2.5">
+              <span id="apiMethodBadge" class="px-2.5 py-1 rounded-md text-xs font-bold font-mono bg-sky-500/20 text-sky-400 border border-sky-500/30">GET</span>
+              <span id="apiEndpoint" class="font-mono text-sm text-white">/api/users</span>
+            </div>
+            <span id="apiStatusBadge" class="px-2.5 py-1 rounded-md text-xs font-bold font-mono bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">200 OK</span>
+          </div>
+
+          <!-- Request JSON Body -->
+          <div>
+            <span class="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">Request Payload (Frontend → Backend)</span>
+            <div class="bg-slate-950 border border-slate-800 rounded-xl p-4 font-mono text-xs text-sky-300 overflow-x-auto max-h-44 overflow-y-auto">
+              <pre id="apiRequestBody">{}</pre>
+            </div>
+          </div>
+
+          <!-- Response JSON Body -->
+          <div>
+            <span class="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">JSON Response (Backend → Frontend)</span>
+            <div class="bg-slate-950 border border-slate-800 rounded-xl p-4 font-mono text-xs text-emerald-300 overflow-x-auto max-h-64 overflow-y-auto">
+              <pre id="apiResponseBody">{}</pre>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab 3: Backend Code Example -->
+        <div id="tab-code" class="tab-panel hidden p-5 space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="inline-flex bg-slate-950 p-1 rounded-xl border border-slate-800">
+              <button type="button" data-lang="node" class="code-lang-btn px-3.5 py-1.5 rounded-lg text-xs font-medium bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 transition-all cursor-pointer">
+                Node.js + mysql2
+              </button>
+              <button type="button" data-lang="php" class="code-lang-btn px-3.5 py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:text-slate-200 border border-transparent transition-all cursor-pointer">
+                PHP + PDO
+              </button>
+            </div>
+            <button
+              type="button"
+              id="copyCodeBtn"
+              class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition-colors cursor-pointer"
+            >
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
+              </svg>
+              Copy Code
+            </button>
+          </div>
+
+          <p class="text-xs text-slate-400">
+            Real-world servers use <span class="text-slate-200 font-medium">parameterized queries (<code class="text-amber-300 font-mono">?</code> placeholders)</span> to prevent SQL Injection attacks.
+          </p>
+
+          <div class="bg-slate-950 border border-slate-800 rounded-xl p-4 font-mono text-xs text-slate-300 overflow-x-auto max-h-[420px] overflow-y-auto leading-relaxed">
+            <pre id="codeSnippetDisplay"></pre>
+          </div>
+        </div>
+
+      </section>
+    </div>
+  </div>
+
+  <script>
+    // ============================================================
+    // 1. SIMULATED MYSQL DATABASE STATE
+    // ============================================================
+    let nextId = 4;
+    let usersTable = [
+      { id: 1, name: 'Su Myat Noe', email: 'sumyat@example.com', role: 'Admin' },
+      { id: 2, name: 'Min Khant', email: 'minkhant@example.com', role: 'Editor' },
+      { id: 3, name: 'Thiri Aung', email: 'thiri@example.com', role: 'User' }
+    ];
+
+    let queryHistory = [];
+    let isAnimating = false;
+    let currentCodeLang = 'node';
+
+    // Real-world backend code snippets
+    const codeSnippets = {
+      node: `// server.js (Node.js + Express + mysql2)
+import express from 'express';
+import mysql from 'mysql2/promise';
+
+const app = express();
+app.use(express.json());
+
+// 1. Create MySQL Connection Pool
+const pool = mysql.createPool({
+  host: 'localhost',
+  user: 'root',
+  password: process.env.DB_PASSWORD,
+  database: 'app_db'
+});
+
+// 2. READ all users (GET /api/users)
+app.get('/api/users', async (req, res) => {
+  const [rows] = await pool.execute('SELECT id, name, email, role FROM users ORDER BY id ASC');
+  res.status(200).json({ success: true, data: rows });
+});
+
+// 3. CREATE a user (POST /api/users) - parameterized to prevent SQL Injection!
+app.post('/api/users', async (req, res) => {
+  const { name, email, role } = req.body;
+  const [result] = await pool.execute(
+    'INSERT INTO users (name, email, role) VALUES (?, ?, ?)',
+    [name, email, role]
+  );
+  res.status(201).json({ success: true, id: result.insertId, name, email, role });
+});
+
+// 4. UPDATE a user (PUT /api/users/:id)
+app.put('/api/users/:id', async (req, res) => {
+  const { name, email, role } = req.body;
+  await pool.execute(
+    'UPDATE users SET name = ?, email = ?, role = ? WHERE id = ?',
+    [name, email, role, req.params.id]
+  );
+  res.status(200).json({ success: true, message: 'User updated' });
+});
+
+// 5. DELETE a user (DELETE /api/users/:id)
+app.delete('/api/users/:id', async (req, res) => {
+  await pool.execute('DELETE FROM users WHERE id = ?', [req.params.id]);
+  res.status(200).json({ success: true, message: 'User deleted' });
+});
+
+app.listen(3000, () => console.log('API running on http://localhost:3000'));`,
+
+      php: `<?php
+// api/users.php (PHP + PDO with Prepared Statements)
+header('Content-Type: application/json');
+
+// 1. Connect to MySQL using PDO
+$dsn = 'mysql:host=localhost;dbname=app_db;charset=utf8mb4';
+$pdo = new PDO($dsn, 'root', getenv('DB_PASSWORD'), [
+  PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+  PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC
+]);
+
+$method = $_SERVER['REQUEST_METHOD'];
+$input = json_decode(file_get_contents('php://input'), true);
+
+// 2. READ all users (GET)
+if ($method === 'GET') {
+  $stmt = $pdo->query('SELECT id, name, email, role FROM users ORDER BY id ASC');
+  echo json_encode(['success' => true, 'data' => $stmt->fetchAll()]);
+}
+
+// 3. CREATE a user (POST) - prepared statement prevents SQL Injection!
+elseif ($method === 'POST') {
+  $stmt = $pdo->prepare('INSERT INTO users (name, email, role) VALUES (?, ?, ?)');
+  $stmt->execute([$input['name'], $input['email'], $input['role']]);
+  http_response_code(201);
+  echo json_encode(['success' => true, 'id' => $pdo->lastInsertId()]);
+}
+
+// 4. UPDATE a user (PUT)
+elseif ($method === 'PUT') {
+  $stmt = $pdo->prepare('UPDATE users SET name = ?, email = ?, role = ? WHERE id = ?');
+  $stmt->execute([$input['name'], $input['email'], $input['role'], $_GET['id']]);
+  echo json_encode(['success' => true, 'message' => 'User updated']);
+}
+
+// 5. DELETE a user (DELETE)
+elseif ($method === 'DELETE') {
+  $stmt = $pdo->prepare('DELETE FROM users WHERE id = ?');
+  $stmt->execute([$_GET['id']]);
+  echo json_encode(['success' => true, 'message' => 'User deleted']);
+}`
+    };
+
+    // ============================================================
+    // 2. DOM REFERENCES
+    // ============================================================
+    const userForm = document.getElementById('userForm');
+    const editUserIdInput = document.getElementById('editUserId');
+    const userNameInput = document.getElementById('userName');
+    const userEmailInput = document.getElementById('userEmail');
+    const userRoleInput = document.getElementById('userRole');
+    const formTitle = document.getElementById('formTitle');
+    const formMethodHint = document.getElementById('formMethodHint');
+    const submitBtnText = document.getElementById('submitBtnText');
+    const cancelEditBtn = document.getElementById('cancelEditBtn');
+    const refreshBtn = document.getElementById('refreshBtn');
+    const refreshIcon = document.getElementById('refreshIcon');
+    const usersListContainer = document.getElementById('usersListContainer');
+    const userCountBadge = document.getElementById('userCountBadge');
+    const mysqlTableBody = document.getElementById('mysqlTableBody');
+    const tableRowCount = document.getElementById('tableRowCount');
+    const lastSqlQueryEl = document.getElementById('lastSqlQuery');
+    const sqlExecTimeEl = document.getElementById('sqlExecTime');
+    const sqlHistoryLogEl = document.getElementById('sqlHistoryLog');
+    const clearLogBtn = document.getElementById('clearLogBtn');
+    const apiMethodBadge = document.getElementById('apiMethodBadge');
+    const apiEndpoint = document.getElementById('apiEndpoint');
+    const apiStatusBadge = document.getElementById('apiStatusBadge');
+    const apiRequestBody = document.getElementById('apiRequestBody');
+    const apiResponseBody = document.getElementById('apiResponseBody');
+    const codeSnippetDisplay = document.getElementById('codeSnippetDisplay');
+    const copyCodeBtn = document.getElementById('copyCodeBtn');
+    const flowStatusText = document.getElementById('flowStatusText');
+
+    // ============================================================
+    // 3. HELPER FUNCTIONS (HTML escape, SQL highlight, Toast)
+    // ============================================================
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function highlightSQL(sql) {
+      let safe = escapeHtml(sql);
+      // Strings
+      safe = safe.replace(/'([^']*)'/g, "<span class='sql-str'>'$1'</span>");
+      // Keywords
+      safe = safe.replace(/\b(SELECT|FROM|INSERT|INTO|VALUES|UPDATE|SET|WHERE|DELETE|ORDER BY|ASC)\b/g, "<span class='sql-kw'>$1</span>");
+      // Table name
+      safe = safe.replace(/\busers\b/g, "<span class='sql-tbl'>users</span>");
+      // Numbers
+      safe = safe.replace(/\b(\d+)\b/g, "<span class='sql-num'>$1</span>");
+      return safe;
+    }
+
+    function showToast(message, type = 'success') {
+      const toast = document.getElementById('toast');
+      const icon = document.getElementById('toastIcon');
+      const msg = document.getElementById('toastMessage');
+
+      icon.innerHTML = type === 'success'
+        ? '<svg class="w-4 h-4 text-emerald-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>'
+        : '<svg class="w-4 h-4 text-sky-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>';
+      msg.textContent = message;
+
+      toast.classList.remove('hidden');
+      requestAnimationFrame(() => {
+        toast.classList.remove('translate-y-2', 'opacity-0');
+      });
+
+      clearTimeout(window._toastTimer);
+      window._toastTimer = setTimeout(() => {
+        toast.classList.add('translate-y-2', 'opacity-0');
+        setTimeout(() => toast.classList.add('hidden'), 300);
+      }, 2400);
+    }
+
+    function getRoleBadgeClass(role) {
+      if (role === 'Admin') return 'bg-rose-500/15 text-rose-400 border-rose-500/30';
+      if (role === 'Editor') return 'bg-amber-500/15 text-amber-400 border-amber-500/30';
+      return 'bg-sky-500/15 text-sky-400 border-sky-500/30';
+    }
+
+    // ============================================================
+    // 4. ARCHITECTURE FLOW ANIMATION
+    // ============================================================
+    function triggerFlowAnimation(method, endpoint, sqlQuery, requestPayload, statusText, responsePayload, onComplete) {
+      const nodeFE = document.getElementById('nodeFrontend');
+      const nodeBE = document.getElementById('nodeBackend');
+      const nodeDB = document.getElementById('nodeDatabase');
+      const p1F = document.getElementById('packet1Forward');
+      const p2F = document.getElementById('packet2Forward');
+      const p2B = document.getElementById('packet2Backward');
+      const p1B = document.getElementById('packet1Backward');
+
+      // Reset classes
+      [nodeFE, nodeBE, nodeDB].forEach(n => n.classList.remove('node-active-blue', 'node-active-emerald', 'node-active-amber'));
+      [p1F, p2F, p2B, p1B].forEach(p => {
+        p.classList.add('hidden');
+        p.classList.remove('packet-forward', 'packet-backward');
+      });
+
+      isAnimating = true;
+
+      // Step 1: Frontend -> Backend
+      nodeFE.classList.add('node-active-blue');
+      flowStatusText.textContent = `1/4 Sending ${method} ${endpoint} to Backend API...`;
+      p1F.classList.remove('hidden');
+      void p1F.offsetWidth;
+      p1F.classList.add('packet-forward');
+
+      setTimeout(() => {
+        // Step 2: Backend -> MySQL
+        nodeFE.classList.remove('node-active-blue');
+        nodeBE.classList.add('node-active-emerald');
+        flowStatusText.textContent = `2/4 Backend executing SQL query on MySQL...`;
+        p1F.classList.add('hidden');
+        p2F.classList.remove('hidden');
+        void p2F.offsetWidth;
+        p2F.classList.add('packet-forward');
+
+        setTimeout(() => {
+          // Step 3: MySQL processes & returns rows -> Backend
+          nodeBE.classList.remove('node-active-emerald');
+          nodeDB.classList.add('node-active-amber');
+          flowStatusText.textContent = `3/4 MySQL returning rows to Backend API...`;
+          if (onComplete) onComplete();
+          updateInspector(method, endpoint, sqlQuery, requestPayload, statusText, responsePayload);
+
+          p2F.classList.add('hidden');
+          p2B.classList.remove('hidden');
+          void p2B.offsetWidth;
+          p2B.classList.add('packet-backward');
+
+          setTimeout(() => {
+            // Step 4: Backend returns JSON -> Frontend
+            nodeDB.classList.remove('node-active-amber');
+            nodeBE.classList.add('node-active-emerald');
+            flowStatusText.textContent = `4/4 Returning ${statusText} JSON response to browser...`;
+            p2B.classList.add('hidden');
+            p1B.classList.remove('hidden');
+            void p1B.offsetWidth;
+            p1B.classList.add('packet-backward');
+
+            setTimeout(() => {
+              nodeBE.classList.remove('node-active-emerald');
+              nodeFE.classList.add('node-active-blue');
+              p1B.classList.add('hidden');
+              flowStatusText.textContent = `Completed: ${method} ${endpoint} → ${statusText}`;
+              isAnimating = false;
+              setTimeout(() => nodeFE.classList.remove('node-active-blue'), 500);
+            }, 450);
+          }, 450);
+        }, 450);
+      }, 450);
+    }
+
+    // ============================================================
+    // 5. RENDER UI & INSPECTOR
+    // ============================================================
+    function renderUsersList() {
+      userCountBadge.textContent = usersTable.length;
+      if (usersTable.length === 0) {
+        usersListContainer.innerHTML = `<div class="text-center py-8 text-sm text-slate-500 border border-dashed border-slate-800 rounded-xl">No users in database. Add one above!</div>`;
+        return;
+      }
+
+      usersListContainer.innerHTML = usersTable.map(user => `
+        <div class="flex items-center justify-between gap-3 bg-slate-950/90 border border-slate-800 hover:border-slate-700 rounded-xl p-3 transition-colors">
+          <div class="min-w-0">
+            <div class="flex items-center gap-2">
+              <span class="text-sm font-medium text-white truncate">${escapeHtml(user.name)}</span>
+              <span class="text-[10px] font-medium px-2 py-0.5 rounded-full border ${getRoleBadgeClass(user.role)}">${escapeHtml(user.role)}</span>
+            </div>
+            <p class="text-xs text-slate-400 font-mono truncate mt-0.5">${escapeHtml(user.email)}</p>
+          </div>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onclick="startEditUser(${user.id})"
+              title="Edit User"
+              class="p-2 rounded-lg text-slate-400 hover:text-amber-400 hover:bg-amber-500/10 transition-colors cursor-pointer"
+            >
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
+              </svg>
+            </button>
+            <button
+              type="button"
+              onclick="deleteUser(${user.id})"
+              title="Delete User"
+              class="p-2 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer"
+            >
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+              </svg>
+            </button>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    function renderMySQLTable() {
+      tableRowCount.textContent = `${usersTable.length} row${usersTable.length === 1 ? '' : 's'} in set`;
+      if (usersTable.length === 0) {
+        mysqlTableBody.innerHTML = `<tr><td colspan="4" class="px-3.5 py-6 text-center text-slate-500">Empty set (0 rows)</td></tr>`;
+        return;
+      }
+
+      mysqlTableBody.innerHTML = usersTable.map(row => `
+        <tr class="hover:bg-slate-900/70 transition-colors">
+          <td class="px-3.5 py-2 text-amber-400">${row.id}</td>
+          <td class="px-3.5 py-2 text-slate-200">${escapeHtml(row.name)}</td>
+          <td class="px-3.5 py-2 text-slate-400">${escapeHtml(row.email)}</td>
+          <td class="px-3.5 py-2 text-cyan-400">${escapeHtml(row.role)}</td>
+        </tr>
+      `).join('');
+    }
+
+    function renderHistoryLog() {
+      if (queryHistory.length === 0) {
+        sqlHistoryLogEl.innerHTML = `<div class="text-slate-500 text-center py-2">No queries logged yet.</div>`;
+        return;
+      }
+      sqlHistoryLogEl.innerHTML = queryHistory.map(item => `
+        <div class="flex items-start justify-between gap-3 border-b border-slate-800/60 last:border-b-0 pb-1.5 last:pb-0">
+          <span class="text-slate-300 break-all">${highlightSQL(item.sql)}</span>
+          <span class="text-slate-500 shrink-0">${item.time}</span>
+        </div>
+      `).join('');
+    }
+
+    function updateInspector(method, endpoint, sqlQuery, requestPayload, statusText, responsePayload) {
+      // SQL Tab
+      lastSqlQueryEl.innerHTML = highlightSQL(sqlQuery);
+      sqlExecTimeEl.textContent = `${(Math.random() * 1.4 + 0.2).toFixed(2)} ms`;
+      const now = new Date();
+      const timeStr = now.toLocaleTimeString([], { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' });
+      queryHistory.unshift({ sql: sqlQuery, time: timeStr });
+      if (queryHistory.length > 20) queryHistory.pop();
+      renderMySQLTable();
+      renderHistoryLog();
+
+      // API Tab
+      const methodColors = {
+        GET: 'bg-sky-500/20 text-sky-400 border-sky-500/30',
+        POST: 'bg-emerald-500/20 text-emerald-400 border-emerald-500/30',
+        PUT: 'bg-amber-500/20 text-amber-400 border-amber-500/30',
+        DELETE: 'bg-rose-500/20 text-rose-400 border-rose-500/30'
+      };
+      apiMethodBadge.className = `px-2.5 py-1 rounded-md text-xs font-bold font-mono border ${methodColors[method] || methodColors.GET}`;
+      apiMethodBadge.textContent = method;
+      apiEndpoint.textContent = endpoint;
+      apiStatusBadge.textContent = statusText;
+      apiRequestBody.textContent = requestPayload ? JSON.stringify(requestPayload, null, 2) : '// No request body for this HTTP method';
+      apiResponseBody.textContent = JSON.stringify(responsePayload, null, 2);
+    }
+
+    // ============================================================
+    // 6. CRUD ACTIONS
+    // ============================================================
+    userForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      if (isAnimating) return;
+
+      const editId = editUserIdInput.value ? Number(editUserIdInput.value) : null;
+      const name = userNameInput.value.trim();
+      const email = userEmailInput.value.trim();
+      const role = userRoleInput.value;
+
+      if (!name || !email) return;
+
+      if (editId) {
+        // UPDATE
+        const sql = `UPDATE users SET name = '${name}', email = '${email}', role = '${role}' WHERE id = ${editId};`;
+        const reqBody = { name, email, role };
+        const resBody = { success: true, message: 'User updated successfully', data: { id: editId, name, email, role } };
+
+        triggerFlowAnimation('PUT', `/api/users/${editId}`, sql, reqBody, '200 OK', resBody, () => {
+          const idx = usersTable.findIndex(u => u.id === editId);
+          if (idx !== -1) usersTable[idx] = { id: editId, name, email, role };
+          renderUsersList();
+          resetForm();
+          showToast(`Updated "${name}" in MySQL`);
+        });
+      } else {
+        // INSERT
+        const newId = nextId++;
+        const newUser = { id: newId, name, email, role };
+        const sql = `INSERT INTO users (name, email, role) VALUES ('${name}', '${email}', '${role}');`;
+        const reqBody = { name, email, role };
+        const resBody = { success: true, id: newId, data: newUser };
+
+        triggerFlowAnimation('POST', '/api/users', sql, reqBody, '201 Created', resBody, () => {
+          usersTable.push(newUser);
+          renderUsersList();
+          resetForm();
+          showToast(`Inserted "${name}" into MySQL`);
+        });
+      }
+    });
+
+    window.startEditUser = function(id) {
+      const user = usersTable.find(u => u.id === id);
+      if (!user) return;
+      editUserIdInput.value = user.id;
+      userNameInput.value = user.name;
+      userEmailInput.value = user.email;
+      userRoleInput.value = user.role;
+      formTitle.textContent = `Edit User #${user.id}`;
+      formMethodHint.textContent = `PUT /api/users/${user.id}`;
+      formMethodHint.className = 'font-mono text-amber-400';
+      submitBtnText.textContent = 'Save Changes (UPDATE)';
+      cancelEditBtn.classList.remove('hidden');
+      userNameInput.focus();
+    };
+
+    function resetForm() {
+      userForm.reset();
+      editUserIdInput.value = '';
+      formTitle.textContent = 'Add New User';
+      formMethodHint.textContent = 'POST /api/users';
+      formMethodHint.className = 'font-mono text-emerald-400';
+      submitBtnText.textContent = 'Add User (INSERT)';
+      cancelEditBtn.classList.add('hidden');
+    }
+
+    cancelEditBtn.addEventListener('click', resetForm);
+
+    window.deleteUser = function(id) {
+      if (isAnimating) return;
+      const user = usersTable.find(u => u.id === id);
+      if (!user) return;
+
+      const sql = `DELETE FROM users WHERE id = ${id};`;
+      const resBody = { success: true, message: `User #${id} deleted` };
+
+      triggerFlowAnimation('DELETE', `/api/users/${id}`, sql, null, '200 OK', resBody, () => {
+        usersTable = usersTable.filter(u => u.id !== id);
+        if (Number(editUserIdInput.value) === id) resetForm();
+        renderUsersList();
+        showToast(`Deleted "${user.name}" from MySQL`, 'info');
+      });
+    };
+
+    refreshBtn.addEventListener('click', () => {
+      if (isAnimating) return;
+      refreshIcon.classList.add('animate-spin');
+      setTimeout(() => refreshIcon.classList.remove('animate-spin'), 600);
+
+      const sql = `SELECT id, name, email, role FROM users ORDER BY id ASC;`;
+      const resBody = { success: true, count: usersTable.length, data: usersTable };
+
+      triggerFlowAnimation('GET', '/api/users', sql, null, '200 OK', resBody, () => {
+        renderUsersList();
+        showToast(`Fetched ${usersTable.length} rows via SELECT *`, 'info');
+      });
+    });
+
+    clearLogBtn.addEventListener('click', () => {
+      queryHistory = [];
+      renderHistoryLog();
+    });
+
+    // ============================================================
+    // 7. TABS & CODE SNIPPET SWITCHER
+    // ============================================================
+    document.querySelectorAll('.tab-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const target = btn.getAttribute('data-tab');
+        document.querySelectorAll('.tab-btn').forEach(b => {
+          b.className = 'tab-btn flex items-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-medium rounded-t-xl border border-transparent border-b-0 transition-all cursor-pointer text-slate-400 hover:text-slate-200';
+        });
+        btn.className = 'tab-btn active-tab flex items-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-medium rounded-t-xl border border-slate-800 border-b-0 transition-all cursor-pointer bg-slate-900 text-amber-400';
+
+        document.querySelectorAll('.tab-panel').forEach(panel => panel.classList.add('hidden'));
+        document.getElementById(`tab-${target}`).classList.remove('hidden');
+      });
+    });
+
+    document.querySelectorAll('.code-lang-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        currentCodeLang = btn.getAttribute('data-lang');
+        document.querySelectorAll('.code-lang-btn').forEach(b => {
+          b.className = 'code-lang-btn px-3.5 py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:text-slate-200 border border-transparent transition-all cursor-pointer';
+        });
+        btn.className = 'code-lang-btn px-3.5 py-1.5 rounded-lg text-xs font-medium bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 transition-all cursor-pointer';
+        codeSnippetDisplay.textContent = codeSnippets[currentCodeLang];
+      });
+    });
+
+    copyCodeBtn.addEventListener('click', () => {
+      const textarea = document.createElement('textarea');
+      textarea.value = codeSnippets[currentCodeLang];
+      document.body.appendChild(textarea);
+      textarea.select();
+      document.execCommand('copy');
+      document.body.removeChild(textarea);
+      showToast('Backend code copied to clipboard!');
+    });
+
+    // ============================================================
+    // 8. INITIAL LOAD
+    // ============================================================
+    window.addEventListener('DOMContentLoaded', () => {
+      codeSnippetDisplay.textContent = codeSnippets.node;
+      renderUsersList();
+      updateInspector(
+        'GET',
+        '/api/users',
+        'SELECT id, name, email, role FROM users ORDER BY id ASC;',
+        null,
+        '200 OK',
+        { success: true, count: usersTable.length, data: usersTable }
+      );
+    });
+  </script>
+</body>
+</html>
